@@ -629,13 +629,13 @@ def load_hv_day(trade_date) -> dict:
         row = cur.fetchone()
         cur.execute(
             f"""
-            SELECT symbol, bias, tags, note, pre_meta
+            SELECT symbol, tags, note, pre_meta
             FROM {HV_FOCUS_TABLE} WHERE trade_date = %s ORDER BY updated_at, symbol
             """,
             [trade_date],
         )
-        focus = [{"symbol": s, "bias": b, "tags": t, "note": n, "pre_meta": m}
-                 for s, b, t, n, m in cur.fetchall()]
+        focus = [{"symbol": s, "tags": t, "note": n, "pre_meta": m}
+                 for s, t, n, m in cur.fetchall()]
     return {
         "trade_date": trade_date.isoformat(),
         "gift_nifty": float(row[0]) if row and row[0] is not None else None,
@@ -661,10 +661,10 @@ def save_hv_day(trade_date, gift_nifty, note, focus: list[dict]) -> None:
         for f in focus:
             cur.execute(
                 f"""
-                INSERT INTO {HV_FOCUS_TABLE} (trade_date, symbol, bias, tags, note, pre_meta)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                INSERT INTO {HV_FOCUS_TABLE} (trade_date, symbol, tags, note, pre_meta)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
-                [trade_date, f["symbol"], f.get("bias") or "long", Json(f.get("tags") or []),
+                [trade_date, f["symbol"], Json(f.get("tags") or []),
                  f.get("note"), Json(f["pre_meta"]) if f.get("pre_meta") is not None else None],
             )
         conn.commit()

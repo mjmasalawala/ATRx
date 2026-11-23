@@ -73,7 +73,7 @@ Net P&L is what the dashboard headlines. All figures are **derived at read time,
 - `hv_atr_snapshot(symbol PK, tier, atr_pct, atr_percentile_rank, price, atr_period, run_date, intraday_stats JSONB, intraday_stats_date, updated_at)` — one row per symbol, overwritten.
 - `hv_settings(id=1, params JSONB)` — singleton tunables (amount per trade, daily loss limit, thresholds, poll interval, alert thresholds, target percentages).
 - `hv_day(trade_date PK, gift_nifty, note)` — pre-open notes.
-- `hv_focus(trade_date, symbol PK, bias long|short|either, tags JSONB, note, pre_meta JSONB)` — the day's 2–3 picks with clues.
+- `hv_focus(trade_date, symbol PK, bias [legacy column, no longer written -- its default 'long' fills it; there is no bias field in the app], tags JSONB, note, pre_meta JSONB)` — the day's 2–3 picks with clues.
 - `hv_positions(id, trade_date, symbol, side long|short, setup_tag, note, execution_rating clean|rushed, signal_meta JSONB)` — one per round trip.
 - `hv_fills(id, position_id → hv_positions ON DELETE CASCADE, kind entry|exit, qty, price, filled_at)` — scale-ins are extra `entry` fills; exits may be partial. A position is open while entry qty > exit qty.
 
@@ -87,7 +87,7 @@ Per the repo rule, `db_store.py` only reads/writes rows; it never creates or alt
 
 Four tabs, self-contained like every other page, with a shared `.card` style defined once (variants incl. `card--entry`), one `.pill` style with a variant per stage, and one `.tip` icon + `#tipBox` for tooltips (texts in the `TIPS` constant, from the risk review's "Metric tooltips" table); the Settings tab reuses it with `SETTING_TIPS` (setting key -> [what it does, effect of raising/lowering]) -- add an entry there when adding a setting to `SETTING_DEFS`. A risk bar above the tabs shows day R, open risk, round trips, loss streak, exposure, 1R, week/month, and the cool-off / Day stopped / flat-soon banners.
 
-1. **Pre-open** — GIFT Nifty input and implied gap, extra-ticker box, ranked table with tag chips, bias, note, "focus" checkbox (autosaved).
+1. **Pre-open** — GIFT Nifty input and implied gap, extra-ticker box, ranked table with tag chips, note, "focus" checkbox (autosaved).
 2. **Live** — Nifty state line, one card per focus ticker (stage pill, checklist: day type, stretch, exhaustion with RSI/volume/wick/level, confirmation, spread, band distance; blocked reasons; suggested order with I'm in / Skip; in-trade prompts and warnings with Closed / Add second leg), an "Also setting up" strip for the rest of the shortlist, and a day summary after the flat time or a lockout. Alerts: soft chime on Setup armed, loud on Entry zone and exit warnings, once per symbol/episode/day.
 3. **Journal & dashboard** — Today summary (trades, win rate, R, best/worst, rule breaks, today's signals), headline **net profit** and total R, cumulative net-P&L line, per-day table (R, W/L, rule breaks), and the position list (stop, R, rule-broken badge) with editable tag / planned stop / rating / rule broken / note.
 4. **Signals** (an "Entry zone" pill above the table, on by default, filters its rows to `stage = entry`; the summary tables are unaffected) — signal summary tables and the signal list with outcome badges; Score today; Replay.

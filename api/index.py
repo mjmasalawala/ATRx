@@ -675,8 +675,7 @@ def hv_day_endpoint():
             symbol = (f.get("symbol") or "").strip().upper()
             if not symbol:
                 continue
-            bias = f.get("bias") if f.get("bias") in ("long", "short", "either") else "long"
-            focus.append({"symbol": symbol, "bias": bias, "tags": f.get("tags") or [],
+            focus.append({"symbol": symbol, "tags": f.get("tags") or [],
                           "note": f.get("note"), "pre_meta": f.get("pre_meta")})
         try:
             db_store.save_hv_day(trade_date, body.get("gift_nifty"), body.get("note"), focus)

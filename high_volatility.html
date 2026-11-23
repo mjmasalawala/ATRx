@@ -259,9 +259,9 @@
         <thead><tr>
           <th class="l">Focus</th><th class="l">Symbol</th><th>Score</th><th>ATR%</th><th>1st-hr range</th>
           <th title="Share of recent days with 2+ up-swings / 2+ down-swings of at least the swing size">2+ swings ↑ / ↓</th>
-          <th>Whipsaw</th><th>Gap</th><th>Vol ×</th><th class="l">Clues</th><th class="l">Bias</th><th class="l">Note</th>
+          <th>Whipsaw</th><th>Gap</th><th>Vol ×</th><th class="l">Clues</th><th class="l">Note</th>
         </tr></thead>
-        <tbody id="preBody"><tr><td colspan="12" class="dim l">Click "Build watchlist".</td></tr></tbody>
+        <tbody id="preBody"><tr><td colspan="11" class="dim l">Click "Build watchlist".</td></tr></tbody>
       </table>
     </div>
     <details id="excludedBox" style="margin-top:12px;display:none"><summary>Filtered out</summary><div id="excludedList" class="dim" style="font-size:12px;line-height:1.7;margin-top:6px"></div></details>
@@ -369,7 +369,7 @@ function tip(key) { return TIPS[key] ? `<span class="tip" tabindex="0" data-tip=
 
 let SETTINGS = null, CHARGES = null, RISK_FIELDS = [];
 let DAY = { gift_nifty: null, note: "", focus: [] };
-let ROWS = {};            // symbol -> { focus, bias, tags[], note, pre_meta }
+let ROWS = {};            // symbol -> { focus, tags[], note, pre_meta }
 let CAND = null;          // last /api/hv-candidates response
 let JOURNAL = null;       // last /api/hv-journal response
 let JOURNAL_DAYS = 30, SIG_DAYS = 30, SIG_ENTRY_ONLY = true, SIG_DATA = null;
@@ -638,7 +638,7 @@ async function loadDay() {
   DAY = await api("/api/hv-day?date=" + istDate());
   ROWS = loadRowsFromStorage();
   DAY.focus.forEach(f => {
-    ROWS[f.symbol] = { focus: true, bias: f.bias, tags: f.tags || [], note: f.note || "", pre_meta: f.pre_meta };
+    ROWS[f.symbol] = { focus: true, tags: f.tags || [], note: f.note || "", pre_meta: f.pre_meta };
   });
   $("giftNifty").value = DAY.gift_nifty ?? "";
   $("dayNote").value = DAY.note ?? "";
@@ -657,7 +657,7 @@ async function fetchGift(quiet) {
 }
 $("giftFetch").addEventListener("click", () => fetchGift(false));
 function rowState(sym) {
-  if (!ROWS[sym]) ROWS[sym] = { focus: false, bias: "long", tags: [], note: "", pre_meta: null };
+  if (!ROWS[sym]) ROWS[sym] = { focus: false, tags: [], note: "", pre_meta: null };
   return ROWS[sym];
 }
 function scheduleSave() {
@@ -676,7 +676,7 @@ async function saveDay() {
       safety_warnings: c.safety_warnings, gift_nifty: gift, implied_gap_pct: impliedGap(),
     } : r.pre_meta;
     r.pre_meta = meta;
-    return { symbol, bias: r.bias, tags: r.tags, note: r.note, pre_meta: meta };
+    return { symbol, tags: r.tags, note: r.note, pre_meta: meta };
   });
   try {
     await post("/api/hv-day", { trade_date: istDate(), gift_nifty: gift, note: $("dayNote").value, focus });
@@ -703,7 +703,7 @@ function renderPre() {
   if (!CAND) return;
   const rows = [...CAND.ranked].sort((a, b) => rowScore(b) - rowScore(a));
   if (!rows.length) {
-    $("preBody").innerHTML = `<tr><td colspan="12" class="dim l">No stocks passed the filters. See "Filtered out" below, or loosen the thresholds in Settings.</td></tr>`;
+    $("preBody").innerHTML = `<tr><td colspan="11" class="dim l">No stocks passed the filters. See "Filtered out" below, or loosen the thresholds in Settings.</td></tr>`;
   } else {
     $("preBody").innerHTML = rows.map(r => {
       const st = rowState(r.symbol), s = r.stats;
@@ -720,8 +720,6 @@ function renderPre() {
         <td class="num ${sgn(r.gap_pct)}">${r.gap_pct === null ? "–" : pct(r.gap_pct)}</td>
         <td class="num">${s.last_volume_ratio === null ? "–" : s.last_volume_ratio.toFixed(1) + "×"}</td>
         <td class="l">${chips}</td>
-        <td class="l"><select data-act="bias" data-sym="${esc(r.symbol)}">
-          ${["long", "short", "either"].map(b => `<option value="${b}" ${st.bias === b ? "selected" : ""}>${b}</option>`).join("")}</select></td>
         <td class="l"><input class="note" data-act="note" data-sym="${esc(r.symbol)}" value="${esc(st.note)}" placeholder="optional"></td>
       </tr>`;
     }).join("");
@@ -734,8 +732,6 @@ $("preBody").addEventListener("click", e => {
   if (!el) return;
   const st = rowState(el.dataset.sym), t = el.dataset.tag;
   st.tags = st.tags.includes(t) ? st.tags.filter(x => x !== t) : [...st.tags, t];
-  if (t === "broker_buy" && st.tags.includes(t)) st.bias = "long";
-  if (t === "broker_sell" && st.tags.includes(t)) st.bias = "short";
   scheduleSave(); renderPre();
 });
 $("preBody").addEventListener("change", e => {
@@ -748,7 +744,6 @@ $("preBody").addEventListener("change", e => {
     if (el.checked && SETTINGS && n > SETTINGS.max_tickers) banner(`You've picked ${n} tickers (plan: ${SETTINGS.max_tickers}).`, "info");
     else banner("");
   }
-  if (act === "bias") st.bias = el.value;
   if (act === "note") st.note = el.value;
   scheduleSave(); renderPre();
 });
@@ -980,7 +975,7 @@ async function logTrade(card, sym, btn) {
       const res = await post("/api/hv-position-open", { symbol: sym, side: isShort ? "short" : "long", qty, price,
         planned_stop: val("stop") === "" ? null : parseFloat(val("stop")), signal_id: btn.dataset.signal ? parseInt(btn.dataset.signal, 10) : null,
         setup_tag: action === "in" ? (isShort ? "bounce-short" : "dip-buy") : null,
-        signal_meta: { bias: st.bias, tags: st.tags, pre_meta: st.pre_meta, suggestion: ev ? ev.suggestion : null, metrics: ev ? ev.metrics : null } });
+        signal_meta: { tags: st.tags, pre_meta: st.pre_meta, suggestion: ev ? ev.suggestion : null, metrics: ev ? ev.metrics : null } });
       if (res.rule_broken) banner(`${sym}: logged, and recorded as a rule break -- ${res.rule_note}.`, "info");
     } else {
       await post("/api/hv-fill", { position_id: pos.id, kind: action === "add" ? "entry" : "exit", qty, price });
