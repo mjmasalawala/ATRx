@@ -69,3 +69,14 @@ def test_entry_zone_pill_is_selected_by_default():
 
 def test_signals_table_tags_second_leg_rows():
     assert ">2nd leg</span>" in HTML and "(x.metrics || {}).second_leg" in HTML
+
+
+def test_live_cards_show_the_atr_and_the_short_variant():
+    assert '· ATR ${m.atr ?' in HTML and 'tip("atr")' in HTML
+    assert 'ev.side === "short"' in HTML and '"Room to day\'s low"' in HTML
+    assert 'bounce-short' in HTML and "Short room rule: would it have helped?" in HTML
+
+
+def test_replay_can_load_the_shortlist_and_the_room_table_splits_by_day_type():
+    assert 'id="replayShortlistBtn"' in HTML and "By the stock's day type" in HTML
+    assert "shorts blocked" not in HTML

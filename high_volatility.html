@@ -319,6 +319,7 @@
       <label class="field grow">Replay stocks (NSE symbols, comma separated)
         <input id="replaySyms" type="text" placeholder="e.g. ETERNAL, TATASTEEL" style="text-transform:uppercase">
       </label>
+      <button id="replayShortlistBtn" class="secondary">Use today's shortlist</button>
       <button id="replayBtn">Run replay</button>
     </div>
     <div id="replayInfo" class="hint" style="margin-top:8px">Replay runs the same detector over about the last 60 days of 1-minute data (days with 10+ earlier sessions), one stock at a time. Re-running replaces that stock's replay rows. No live quote exists in a replay, so the spread and circuit checks are skipped.</div>
@@ -341,6 +342,9 @@ const STAGE_LABEL = { watching: "Watching", stretched: "Stretched", armed: "Setu
 /* Tooltip text for every metric: what it is, how to read it, how to use it
    (the "Metric tooltips" table of the risk review doc). */
 const TIPS = {
+  atr: ["Daily ATR", "The stock's average daily range (14 days), in rupees, and as a % of the price.", "It is the yardstick behind the stretch, gap, level and re-entry rules.", "Bigger ATR means wider stops for the same R, so smaller positions."],
+  bounce: ["Bounce (short side)", "How far price has rebounded from the last hour's low, in daily ATRs, and how close the bounce high got to VWAP.", "Needs at least 0.25 ATR up, with the high no more than the zone setting under VWAP (above it always counts).", "This is the setup: the rally you sell into. It can appear on any day type, even against the market."],
+  room: ["Room to the day's low", "Distance from the entry down to the day's low so far, in R.", "At 1.5R or more the stock has space to fall before it meets the day's low.", "Shadow mode: it is recorded on every short signal but only blocks one when the room rule is switched on in Settings."],
   day_type: ["Day type", "Whether today trades in a range or trends, for the stock and for Nifty.", "Range: price keeps crossing VWAP. Trend down: below a falling VWAP, or the opening range broken on 2x volume and held.", "Dip-buys only on Range or Trend up. On Trend down the card is blocked; don't override it."],
   vwap: ["VWAP", "The average price paid today, weighted by volume, from 9:15.", "Above it, buyers are in control today; below it, sellers are.", "The mean the dip should revert to. It is the first target."],
   stretch: ["Stretch", "How far price is below VWAP, in VWAP bands (σ), or how far below the session high in daily ATRs.", "−1.0σ is a normal dip. −1.5σ or lower (or 0.4 ATR off the high) is stretched. Beyond −3σ often means news, not noise.", "Puts a stock on watch. Never a reason to buy by itself."],
@@ -481,7 +485,6 @@ const SETTING_TIPS = {
   cooloff_minutes: ["Length of the break after those losses.", "Longer: more time to reset. Shorter: back to trading sooner."],
   stop_after_losses: ["Losses in a row that end the day.", "Lower: stops earlier on bad days. Higher: more attempts to recover."],
   event_size_mult: ["Size multiplier on a Results / News day.", "Below 1: smaller on gap-prone days. 1 means no reduction."],
-  longs_only: ["true: only dip-buys are suggested. false: shorts allowed.", "Keep true until the long side is proven."],
   entry_start: ["Earliest time new entries are allowed (HH:MM).", "Later: skips the noisy open. Earlier: catches the first flush."],
   entry_end: ["Last time a new entry is allowed (HH:MM).", "Later: more setups but less time to exit. Keep it at least time-stop minutes before Flat by."],
   flat_by: ["Time everything must be closed (HH:MM).", "Earlier: avoids the closing session and MIS square-off. Later: more room for trades."],
@@ -500,6 +503,12 @@ const SETTING_TIPS = {
   level_atr: ["How close (in ATRs) a flush low must be to a marked level.", "Higher: more lows count as at a level. Lower: stricter."],
   gap_atr: ["A gap down bigger than this many ATRs waits for a VWAP reclaim.", "Lower: waits on more gaps. Higher: buys through larger gaps."],
   entry_valid_bars: ["1-minute bars an entry suggestion stays valid.", "Higher: more time to place the order but staler prices. Lower: forces quick action."],
+  short_entry_end: ["Last time a new short may be taken (HH:MM). Shorts are intraday only.", "Earlier: fewer, safer shorts with more time to cover. Later: more setups but less time before the flat-by cutoff."],
+  short_target_r: ["Short target as a multiple of R, net of costs.", "Higher: bigger wins but fewer reach it. Lower: reached more often, smaller wins. 1.5 keeps it modest."],
+  short_room_r: ["The day's low should be at least this many R below the entry, or there is little room to run before support.", "Higher: only shorts with a long runway. Lower: accepts shorts close to the low. Used by the room rule below."],
+  short_room_enforce: ["true: a short with too little room is marked skip. false (shadow mode): the room is measured and logged but never blocks.", "Leave false until the Signals tab's room table shows the rule helps; then turn it on."],
+  short_rsi_min: ["RSI(5) above this on the bounce counts as an exhaustion sign for a short.", "Lower: more setups, weaker exhaustion. Higher: stricter."],
+  short_zone_sigma: ["How close to VWAP the bounce high must get, in VWAP bands, to count as a bounce (measured under VWAP; above it always counts).", "Higher: accepts bounces that stopped well short of VWAP. Lower: needs a bounce right up to VWAP."],
   reentry_atr: ["After an entry signal on a stock, price must be this many daily ATRs away from that entry before another setup is shown.", "Higher: fewer repeat signals on the same move. Lower: allows closer re-entries. 0 turns the check off."],
   strip_size: ["Extra shortlist stocks scanned besides your picks.", "Higher: more opportunities, more Kite calls per refresh. Lower: lighter and faster."],
   poll_seconds: ["How often the live tab refreshes (minimum 10).", "Lower: fresher signals but more Kite calls. Higher: lighter load, laggier signals."],
@@ -541,10 +550,11 @@ const SETTING_DEFS = [
     ["cooloff_minutes", "Cool-off (min)", ""],
     ["stop_after_losses", "Stop after losses", "This many losses in a row ends the day."],
     ["event_size_mult", "Event-day size", "Size multiplier on a Results / News day."],
-    ["longs_only", "Longs only", "true for the first month."],
   ]],
   ["Session", [
     ["entry_start", "First entry (HH:MM)", ""], ["entry_end", "Last entry (HH:MM)", ""], ["flat_by", "Flat by (HH:MM)", ""],
+    ["short_entry_end", "Last short (HH:MM)", ""], ["short_target_r", "Short target (R)", ""],
+    ["short_room_r", "Short room needed (R)", ""], ["short_room_enforce", "Enforce short room rule", ""],
     ["time_stop_minutes", "Scoring window (min)", ""],
     ["band_no_entry_pct", "No entry within band (%)", "Of a circuit limit."], ["band_exit_pct", "Exit within band (%)", ""],
     ["min_band_pct", "Never trade bands ≤ (%)", ""], ["max_spread_pct", "Max spread (%)", ""],
@@ -554,7 +564,8 @@ const SETTING_DEFS = [
     ["rsi_period", "RSI period (5-min bars)", ""], ["rsi_max", "RSI exhausted below", ""], ["rsi_exit", "RSI exit warning above", ""],
     ["volume_spike_x", "Volume spike (×)", "vs that time of day's normal volume."], ["wick_frac", "Lower wick share", ""],
     ["level_atr", "Level tolerance (ATR)", ""], ["gap_atr", "Big gap (ATR)", "Gap down bigger than this waits for a VWAP reclaim."],
-    ["entry_valid_bars", "Entry valid (1-min bars)", ""], ["reentry_atr", "Re-entry distance (ATR)", ""], ["strip_size", "Also-setting-up stocks", "Shortlist stocks scanned besides your picks."],
+    ["entry_valid_bars", "Entry valid (1-min bars)", ""], ["short_rsi_min", "Short: RSI exhausted above", ""], ["short_zone_sigma", "Short: bounce zone (σ under VWAP)", ""],
+    ["reentry_atr", "Re-entry distance (ATR)", ""], ["strip_size", "Also-setting-up stocks", "Shortlist stocks scanned besides your picks."],
     ["poll_seconds", "Refresh every (s)", ""],
   ]],
   ["Your routine", [
@@ -844,12 +855,25 @@ function updateCard(sym) {
   const tags = st.tags.map(t => `<span class="chip static">${esc((TAGS.find(x => x[0] === t) || [t, t])[1])}</span>`).join("");
   let html = `<div class="live-head"><div><span class="sym">${esc(sym)}</span>${tags}</div>
       <div style="text-align:right"><div class="price num">${num2(ltp)}</div><span class="pill pill--${stage}">${STAGE_LABEL[stage] || stage}</span></div></div>
-    <div class="live-sub num">${chg === null ? "" : `<span class="${sgn(chg)}">${pct(chg)}</span> vs prev close · `}VWAP ${num2(m.vwap)}${tip("vwap")}${ev && ev.size_mult < 1 ? ` · <span style="color:var(--accent)">half size</span>` : ""}</div>`;
+    <div class="live-sub num">${chg === null ? "" : `<span class="${sgn(chg)}">${pct(chg)}</span> vs prev close · `}VWAP ${num2(m.vwap)}${tip("vwap")} · ATR ${m.atr ? num2(m.atr) + (ltp ? ` (${(m.atr / ltp * 100).toFixed(1)}%)` : "") : "–"}${tip("atr")}${ev && ev.size_mult < 1 ? ` · <span style="color:var(--accent)">half size</span>` : ""}</div>`;
   if (!ev) {
     html += `<div class="dim" style="font-size:13px">${LIVE ? "No data for this stock yet -- press Start watch." : "Waiting for the first refresh…"}</div>`;
   } else {
     const exh = m.exhaustion || [];
-    html += `<div class="checks">
+    const isShort = ev.side === "short";
+    html += isShort ? `<div class="checks">
+      ${markRow(null, "Day type", dt ? `${esc(dt.state)} <span class="dim">· ${esc(dt.detail)}</span>` : "–", "day_type")}
+      ${markRow(m.bounce_atr !== undefined ? (m.bounce_atr >= 0.25 && m.high_below_vwap_sigma <= SETTINGS.short_zone_sigma) : null, "Bounce", m.bounce_atr !== undefined ? `${m.bounce_atr.toFixed(2)} ATR up · high ${m.high_below_vwap_sigma >= 0 ? m.high_below_vwap_sigma.toFixed(1) + "σ under" : Math.abs(m.high_below_vwap_sigma).toFixed(1) + "σ over"} VWAP` : "–", "bounce")}
+      ${markRow(m.exhaustion ? exh.length >= 2 : null, "Exhaustion", m.exhaustion ? `${exh.length} of 4` : "–", "exhaustion")}
+      ${markRow(m.rsi !== undefined && m.rsi !== null ? exh.includes("rsi") : null, "RSI(5) high", m.rsi ?? "–", "rsi", true)}
+      ${markRow(m.exhaustion ? exh.includes("volume") : null, "Up-bar volume spike", m.volume_x ? m.volume_x + "×" : (m.last_volume_x ? `last bar ${m.last_volume_x}×` : "–"), "volume", true)}
+      ${markRow(m.exhaustion ? exh.includes("wick") : null, "Upper wick", m.wick_frac !== undefined ? Math.round(m.wick_frac * 100) + "% of bar" : "–", "wick", true)}
+      ${markRow(m.exhaustion ? exh.includes("level") : null, "At resistance", m.level ? esc(m.level) : "–", "level", true)}
+      ${markRow(m.confirmation ? (m.confirm_bars_ago < SETTINGS.entry_valid_bars) : null, "Confirmation", m.confirmation ? `${esc(m.confirmation)}${m.confirm_bars_ago ? ` <span class="dim">· ${m.confirm_bars_ago} bars ago</span>` : ""}` : "waiting", "confirmation")}
+      ${markRow(ch.spread_pct !== undefined ? ch.spread_pct <= SETTINGS.max_spread_pct : null, "Spread", ch.spread_pct !== undefined ? ch.spread_pct.toFixed(2) + "%" : "–", "spread")}
+      ${markRow(ch.upper_band_pct !== undefined ? ch.upper_band_pct >= SETTINGS.band_no_entry_pct : null, "Band distance", ch.upper_band_pct !== undefined ? `${ch.upper_band_pct.toFixed(1)}% to upper${ch.band_width_pct !== undefined ? ` · band ${ch.band_width_pct}%` : ""}` : "–", "band")}
+      ${m.room_r !== undefined ? markRow(m.room_ok, "Room to day's low", `${m.room_r.toFixed(1)}R of ${SETTINGS.short_room_r}R${SETTINGS.short_room_enforce ? "" : ' <span class="dim">· shadow, not enforced</span>'}`, "room") : ""}
+    </div>` : `<div class="checks">
       ${markRow(dt ? dt.state !== "Trend down" : null, "Day type", dt ? `${esc(dt.state)} <span class="dim">· ${esc(dt.detail)}</span>` : "–", "day_type")}
       ${markRow(m.stretch_sigma !== undefined ? (m.stretch_sigma <= -SETTINGS.stretch_sigma || m.off_high_atr >= SETTINGS.stretch_atr) : null, "Stretch", m.stretch_sigma !== undefined ? `${m.stretch_sigma.toFixed(1)}σ · ${m.off_high_atr.toFixed(2)} ATR off high` : "–", "stretch")}
       ${markRow(m.exhaustion ? exh.length >= 2 : null, "Exhaustion", m.exhaustion ? `${exh.length} of 4` : "–", "exhaustion")}
@@ -862,7 +886,7 @@ function updateCard(sym) {
       ${markRow(ch.lower_band_pct !== undefined ? ch.lower_band_pct >= SETTINGS.band_no_entry_pct : null, "Band distance", ch.lower_band_pct !== undefined ? `${ch.lower_band_pct.toFixed(1)}% to lower${ch.band_width_pct !== undefined ? ` · band ${ch.band_width_pct}%` : ""}` : "–", "band")}
     </div>`;
     if (ev.reasons && ev.reasons.length) html += `<div class="reasons">${ev.reasons.map(esc).join("<br>")}</div>`;
-    if (stage === "armed" && m.confirmation === null) html += `<div class="hint">Get ready: open the chart in Kite. Don't buy until a confirmation fires.</div>`;
+    if (stage === "armed" && m.confirmation === null) html += `<div class="hint">Get ready: open the chart in Kite. Don't ${ev.side === "short" ? "short" : "buy"} until a confirmation fires.</div>`;
   }
   c.el.querySelector("[data-f=view]").innerHTML = html;
 
@@ -876,18 +900,18 @@ function updateCard(sym) {
   wireActions(c.el, sym);
 }
 function entryBlock(sym, ev) {
-  const s = ev.suggestion;
+  const s = ev.suggestion, short = ev.side === "short";
   const caps = Object.entries(s.caps).map(([k, v]) => `${k} ${v}`).join(" · ");
   return `<div class="block"><div class="title">Suggested order${tip("size")}</div>
     <div class="kv num">
-      <div><div class="k">Limit buy</div><b>${s.qty} @ ${num2(s.entry)}</b></div>
-      <div><div class="k">Stop (SL order)</div>${num2(s.stop)}</div>
-      <div><div class="k">Target · sell half</div>${num2(s.target)}</div>
+      <div><div class="k">${short ? "Limit sell (short)" : "Limit buy"}</div><b>${s.qty} @ ${num2(s.entry)}</b></div>
+      <div><div class="k">${short ? "Stop (SL buy order)" : "Stop (SL order)"}</div>${num2(s.stop)}</div>
+      <div><div class="k">${short ? `Target · ${SETTINGS.short_target_r}R` : "Target · sell half"}</div>${num2(s.target)}</div>
       <div><div class="k">Risk · net R:R${tip("net_rr")}</div>${money(s.risk_amount)} · ${s.net_rr.toFixed(2)}</div>
     </div>
     <div class="hint">Caps: ${esc(caps)} (binding: ${esc(s.binding_cap)}) · valid ${s.valid_bars_left} more bar${s.valid_bars_left === 1 ? "" : "s"} · confirmed on the ${esc(s.signal_bar)} bar</div>
     ${s.ok ? "" : `<div class="reasons">Skip: ${s.fails.map(esc).join("; ")}</div>`}
-    <div class="hint">In Kite: place the limit buy; the moment it fills, place the stop-loss order at ${num2(s.stop)}. Then press I'm in.</div>
+    <div class="hint">${short ? `In Kite: place the limit sell (an intraday MIS short); the moment it fills, place the stop-loss BUY order at ${num2(s.stop)}. Then press I'm in. Shorts are intraday only: cover by ${esc(SETTINGS.flat_by)}.` : `In Kite: place the limit buy; the moment it fills, place the stop-loss order at ${num2(s.stop)}. Then press I'm in.`}</div>
     <div class="act-row">
       <label class="field">Fill price<input data-f="px" type="number" step="0.05" value="${s.entry}"></label>
       <label class="field">Qty<input data-f="qty" type="number" step="1" min="1" value="${s.qty}"></label>
@@ -908,7 +932,7 @@ function manualBlock(sym) {
       <label class="field">Qty<input data-f="qty" type="number" step="1" min="1"></label>
       <label class="field">Stop<input data-f="stop" type="number" step="0.05"></label>
       <button class="buy small" data-do="long">Bought (long)</button>
-      ${SETTINGS.longs_only ? "" : `<button class="sell small" data-do="short">Sold short</button>`}
+      <button class="sell small" data-do="short">Sold short</button>
     </div><div class="act-msg" data-f="msg"></div></details>`;
 }
 function positionBlock(sym, pos, ev) {
@@ -920,8 +944,8 @@ function positionBlock(sym, pos, ev) {
       <div><div class="k">Open qty · avg</div>${s.open_qty} @ ${num2(s.avg_entry)}</div>
       <div><div class="k">P&amp;L now${tip("r")}</div><span class="${sgn(mg.r_now)}">${rr(mg.r_now)}</span>${u ? ` <span class="dim">${money(u.net, true)}</span>` : ""}</div>
       <div><div class="k">Planned stop</div>${pos.planned_stop ? num2(pos.planned_stop) : '<span class="neg">none</span>'}${mg.stop_dist_pct !== undefined && mg.stop_dist_pct !== null ? ` <span class="dim">(${mg.stop_dist_pct}% away)</span>` : ""}</div>
-      <div><div class="k">To VWAP target</div>${mg.to_target_pct !== undefined && mg.to_target_pct !== null ? pct(mg.to_target_pct) : "–"}</div>
-      <div><div class="k">Band distance${tip("band")}</div>${ev && ev.checks && ev.checks.lower_band_pct !== undefined ? ev.checks.lower_band_pct.toFixed(1) + "%" : "–"}</div>
+      <div><div class="k">${pos.side === "short" ? `To ${SETTINGS.short_target_r}R target` : "To VWAP target"}</div>${mg.to_target_pct !== undefined && mg.to_target_pct !== null ? pct(mg.to_target_pct) : "–"}</div>
+      <div><div class="k">Band distance${tip("band")}</div>${(() => { const b = ev && ev.checks && (pos.side === "short" ? ev.checks.upper_band_pct : ev.checks.lower_band_pct); return b !== undefined && b !== null ? b.toFixed(1) + "%" : "–"; })()}</div>
     </div>
     ${(mg.warnings || []).map(w => `<div class="prompt warn">${esc(w)}</div>`).join("")}
     ${(mg.prompts || []).map(p => `<div class="prompt">→ ${esc(p.text)}</div>`).join("")}
@@ -929,7 +953,7 @@ function positionBlock(sym, pos, ev) {
     <div class="act-row">
       <label class="field">Price<input data-f="px" type="number" step="0.05" value="${q && q.last_price ? q.last_price.toFixed(2) : ""}"></label>
       <label class="field">Qty<input data-f="qty" type="number" step="1" min="1" value="${halfPrompt ? halfPrompt.qty : s.open_qty}"></label>
-      <button class="sell small" data-do="exit">Closed / sold</button>
+      <button class="${pos.side === "short" ? "buy" : "sell"} small" data-do="exit">${pos.side === "short" ? "Closed / covered" : "Closed / sold"}</button>
       ${(mg.prompts || []).some(p => p.kind === "add") ? `<button class="buy small" data-do="add">Add second leg</button>` : ""}
     </div><div class="act-msg" data-f="msg"></div></div>`;
 }
@@ -952,9 +976,10 @@ async function logTrade(card, sym, btn) {
     const pos = openPositionFor(sym);
     if (action === "in" || action === "long" || action === "short") {
       const st = rowState(sym), ev = LIVE && LIVE.cards[sym];
-      const res = await post("/api/hv-position-open", { symbol: sym, side: action === "short" ? "short" : "long", qty, price,
+      const isShort = action === "short" || (action === "in" && ev && ev.side === "short");
+      const res = await post("/api/hv-position-open", { symbol: sym, side: isShort ? "short" : "long", qty, price,
         planned_stop: val("stop") === "" ? null : parseFloat(val("stop")), signal_id: btn.dataset.signal ? parseInt(btn.dataset.signal, 10) : null,
-        setup_tag: action === "in" ? "dip-buy" : null,
+        setup_tag: action === "in" ? (isShort ? "bounce-short" : "dip-buy") : null,
         signal_meta: { bias: st.bias, tags: st.tags, pre_meta: st.pre_meta, suggestion: ev ? ev.suggestion : null, metrics: ev ? ev.metrics : null } });
       if (res.rule_broken) banner(`${sym}: logged, and recorded as a rule break -- ${res.rule_note}.`, "info");
     } else {
@@ -1015,9 +1040,9 @@ function checkAlerts() {
   if (!LIVE) return;
   focusSymbols().forEach(sym => {
     const ev = LIVE.cards[sym]; if (!ev) return;
-    if (ev.stage === "armed") alertOnce(`${sym}:armed:${ev.episode}`, `${sym}: setup armed`, "Get ready -- open the chart. Don't buy until it confirms.");
+    if (ev.stage === "armed") alertOnce(`${sym}:armed:${ev.episode}`, `${sym}: setup armed`, `Get ready -- open the chart. Don't ${ev.side === "short" ? "short" : "buy"} until it confirms.`);
     if (ev.stage === "entry" && ev.suggestion && ev.suggestion.ok)
-      alertOnce(`${sym}:entry:${ev.episode}`, `${sym}: entry zone`, `Limit buy ${ev.suggestion.qty} @ ${num2(ev.suggestion.entry)}, stop ${num2(ev.suggestion.stop)}.`, true);
+      alertOnce(`${sym}:entry:${ev.episode}`, `${sym}: entry zone`, `${ev.side === "short" ? "Limit sell (short)" : "Limit buy"} ${ev.suggestion.qty} @ ${num2(ev.suggestion.entry)}, stop ${num2(ev.suggestion.stop)}.`, true);
     ((ev.position && ev.position.warnings) || []).forEach(w => alertOnce(`${sym}:warn:${w}`, `${sym}`, w, true));
     ((ev.position && ev.position.prompts) || []).forEach(p => alertOnce(`${sym}:prompt:${p.kind}`, `${sym}`, p.text));
   });
@@ -1234,7 +1259,8 @@ function groupTable(title, groups, labels) {
 function isRejectedSignal(x) {  // mirror of hv_signals.is_rejected
   if (x.stage !== "entry") return false;
   if ((x.metrics || {}).suggestion_ok === false) return true;
-  return x.entry !== null && x.target !== null && x.target <= x.entry;
+  if (x.entry === null || x.target === null) return false;
+  return (x.metrics || {}).side === "short" ? x.target >= x.entry : x.target <= x.entry;
 }
 function outcomeCell(x) {
   const m = x.metrics || {}, scored = x.outcome ? esc(x.outcome.replace("_", " ")) : "";
@@ -1250,21 +1276,32 @@ function outcomeCell(x) {
   if (x.source === "live" && x.target && (Date.parse(istDate()) - Date.parse(x.trade_date)) / 864e5 <= 7) return `<span class="pill pill--watching">Open</span>`;
   return scored ? `<span class="pill pill--${OUTCOME_PILL[x.outcome] || "closed"}">${scored}</span>` : '<span class="dim">–</span>';
 }
+function roomTable(r) {
+  if (!r) return "";
+  const row = (label, g, extra) => `<tr><td class="l">${esc(label)}</td><td class="num">${g.signals}</td><td class="num">${g.scored}</td><td class="num">${g.reached_1r}</td><td class="num pos">${g.reached_target}</td><td class="num ${sgn(g.total_r)}">${g.total_r}</td><td class="num">${g.avg_r === null ? "–" : g.avg_r}</td><td class="num dim">${extra === undefined ? "" : extra}</td></tr>`;
+  return `<h3 style="margin-top:14px">Short room rule: would it have helped?</h3>
+    <p class="sub">Every short signal carries its room to the day's low. Kept = room of ${r.room_r}R or more; skipped = less. "Reached 1R" counts signals whose best move got to 1R before the stop. The last column is the profit the rule would give up: skipped signals that reached 1R but not the ${esc(String(SETTINGS.short_target_r))}R target. Small samples are noise: wait for plenty of signals before switching the rule on.</p>
+    <div class="table-wrap"><table><thead><tr><th class="l"></th><th>Signals</th><th>Scored</th><th>Reached 1R</th><th>Hit target</th><th>Total R</th><th>Avg R</th><th>Reached 1R, no target</th></tr></thead><tbody>` +
+    Object.entries(r.buckets).map(([k, g]) => row(k, g)).join("") +
+    row(`Kept (room ≥ ${r.room_r}R)`, r.kept) + row(`Skipped (room < ${r.room_r}R)`, r.skipped, r.skipped.reached_1r_not_target) +
+    `<tr><td class="l dim" colspan="8">By the stock's day type</td></tr>` +
+    Object.entries(r.by_day_type || {}).map(([k, g]) => row(k, g)).join("") + `</tbody></table></div>`;
+}
 function renderSignals(data) {
   SIG_DATA = data;
   const s = data.summary;
   $("sigSummary").innerHTML = `<h2>What the signals did</h2><p class="sub">Entry signals only${s.second_leg ? ` (${s.second_leg} second-leg entries counted separately)` : ""}. Hit rate = targets ÷ (targets + stops + time-outs). Setup armed that went on to confirm: ${s.armed.confirm_rate === null ? "–" : s.armed.confirm_rate + "%"} of ${s.armed.count}.</p>` +
     (groupTable("By what you did", s.by_action, { taken: "Taken", skipped: "Skipped", lapsed: "Lapsed", pending: "Not scored / undecided", replay: "Replay" }) || `<p class="dim">No entry signals in this range yet.</p>`) +
-    groupTable("By confirmation", s.by_confirmation) + groupTable("By day type", s.by_day_type);
-  $("sigTable").innerHTML = `<thead><tr><th class="l">Date</th><th class="l">Time</th><th class="l">Symbol</th><th class="l">Source</th><th class="l">Stage</th><th class="l">Day type</th><th class="l">Confirmation</th><th>Entry</th><th>Stop</th><th>Target</th><th class="l">Action</th><th class="l">Outcome</th><th>R</th><th>Best · worst</th></tr></thead><tbody>` +
+    groupTable("By confirmation", s.by_confirmation) + groupTable("By day type", s.by_day_type) + roomTable(s.short_room);
+  $("sigTable").innerHTML = `<thead><tr><th class="l">Date</th><th class="l">Time</th><th class="l">Symbol</th><th class="l">Source</th><th class="l">Stage</th><th class="l">Day type</th><th class="l">Confirmation</th><th>Entry</th><th>Stop</th><th>Target</th><th>Room</th><th class="l">Action</th><th class="l">Outcome</th><th>R</th><th>Best · worst</th></tr></thead><tbody>` +
     (data.signals.filter(x => !isRejectedSignal(x) && (!SIG_ENTRY_ONLY || x.stage === "entry")).map(x => `<tr><td class="l num">${esc(x.trade_date)}</td><td class="l num">${new Date(x.signal_at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}</td>
-      <td class="sym">${esc(x.symbol)}</td><td class="l dim">${esc(x.source)}</td><td class="l">${x.stage === "entry" ? "Entry zone" : "Setup armed"}${(x.metrics || {}).second_leg ? ' <span class="chip static" title="Logged while you already held this stock">2nd leg</span>' : ""}</td>
+      <td class="sym">${esc(x.symbol)}</td><td class="l dim">${esc(x.source)}</td><td class="l">${x.stage === "entry" ? "Entry zone" : "Setup armed"}${(x.metrics || {}).side === "short" ? ' <span class="chip static">Short</span>' : ""}${(x.metrics || {}).second_leg ? ' <span class="chip static" title="Logged while you already held this stock">2nd leg</span>' : ""}</td>
       <td class="l">${esc(x.day_type || "")}</td><td class="l">${esc((x.metrics || {}).confirmation || "")}</td>
-      <td class="num">${num2(x.entry)}</td><td class="num">${num2(x.stop)}</td><td class="num">${num2(x.target)}</td>
+      <td class="num">${num2(x.entry)}</td><td class="num">${num2(x.stop)}</td><td class="num">${num2(x.target)}</td><td class="num ${(x.metrics || {}).room_ok === false ? "neg" : "dim"}">${(x.metrics || {}).room_r !== undefined ? (x.metrics.room_r.toFixed(1) + "R") : ""}</td>
       <td class="l">${esc(x.action || "")}${x.skip_reason ? ` <span class="dim">(${esc(x.skip_reason)})</span>` : ""}</td>
       <td class="l">${outcomeCell(x)}</td>
       <td class="num ${sgn(x.outcome_r)}">${rr(x.outcome_r)}</td><td class="num dim">${x.mfe_r === null ? "–" : rr(x.mfe_r) + " · " + rr(x.mae_r)}</td></tr>`).join("") ||
-      `<tr><td colspan="14" class="dim l">${SIG_ENTRY_ONLY ? "No Entry zone signals" : "No signals"} in this range yet.</td></tr>`) + `</tbody>`;
+      `<tr><td colspan="15" class="dim l">${SIG_ENTRY_ONLY ? "No Entry zone signals" : "No signals"} in this range yet.</td></tr>`) + `</tbody>`;
 }
 function toggleEntryOnly() {
   SIG_ENTRY_ONLY = !SIG_ENTRY_ONLY;
@@ -1287,6 +1324,12 @@ $("scoreBtn").addEventListener("click", async () => {
   catch (e) { banner("Scoring failed: " + e.message, "error"); }
   finally { $("scoreBtn").disabled = false; }
 });
+$("replayShortlistBtn").addEventListener("click", () => {
+  const syms = (CAND && CAND.ranked ? CAND.ranked : []).map(r => r.symbol);
+  if (!syms.length) { $("replayInfo").textContent = "Build the watchlist in the Pre-open tab first, then come back."; return; }
+  $("replaySyms").value = syms.join(", ");
+  $("replayInfo").textContent = `${syms.length} stocks loaded. Replay takes roughly 5-10 s per stock; keep this tab open until it finishes.`;
+});
 $("replayBtn").addEventListener("click", async () => {
   const syms = $("replaySyms").value.split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
   if (!syms.length) { $("replayInfo").textContent = "Enter at least one NSE symbol."; return; }
@@ -1296,7 +1339,7 @@ $("replayBtn").addEventListener("click", async () => {
     $("replayInfo").textContent = lines.concat(`${sym}: replaying…`).join(" · ");
     try {
       const r = await post("/api/hv-replay", { symbol: sym });
-      lines.push(`${sym}: ${r.days} days (${r.from || "–"} to ${r.to || "–"}), ${r.signals} signals, ${r.targets} targets, ${r.stops} stops, avg ${rr(r.avg_r)}`);
+      lines.push(`${sym}: ${r.days} days (${r.from || "–"} to ${r.to || "–"}), ${r.signals} signals (${r.short_signals || 0} short), ${r.targets} targets, ${r.stops} stops, avg ${rr(r.avg_r)}`);
     } catch (e) { lines.push(`${sym}: ${e.message}`); }
   }
   $("replayInfo").textContent = lines.join(" · ");

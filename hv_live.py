@@ -21,6 +21,7 @@ from hv_risk import day_state, entry_blockers, period_state, to_ist_naive
 from hv_screener import EXCHANGE, IST, get_quotes, today_ist
 from hv_signals import (build_context, evaluate, manage_position, nifty_state, replay_day, resample,
                         score_signal, target_status, is_rejected, is_second_leg, repeat_reason)
+from hv_shorts import evaluate_short, manage_short_position, replay_short_day, score_signal_short
 from screener import resolve_tokens
 
 logger = logging.getLogger("atrx.hv")
@@ -167,7 +168,8 @@ def _resolve_targets(today: date, now: datetime, bars: dict, last_prices: dict) 
     for s in _pending_target_signals(today):
         if s["symbol"] not in bars:
             continue
-        r = target_status({"signal_at": to_ist_naive(s["signal_at"]), "target": s["target"]}, bars[s["symbol"]],
+        r = target_status({"signal_at": to_ist_naive(s["signal_at"]), "target": s["target"],
+                           "side": (s["metrics"] or {}).get("side")}, bars[s["symbol"]],
                           last_prices.get(s["symbol"]), now, datetime.max)
         if r:
             updates.append({"id": s["id"], "patch": {"target_status": r["status"],
@@ -212,7 +214,8 @@ def sweep_targets(kite: KiteConnect, now: datetime) -> int:
             logger.warning("Target sweep candles failed for %s: %s", sym, e)
             continue
         for s in sigs:
-            r = target_status({"signal_at": to_ist_naive(s["signal_at"]), "target": s["target"]}, bars, None, now,
+            r = target_status({"signal_at": to_ist_naive(s["signal_at"]), "target": s["target"],
+                               "side": (s["metrics"] or {}).get("side")}, bars, None, now,
                               target_deadline(date.fromisoformat(s["trade_date"])))
             if r:
                 patch = {"target_status": r["status"]}
@@ -223,6 +226,31 @@ def sweep_targets(kite: KiteConnect, now: datetime) -> int:
                 updates.append({"id": s["id"], "patch": {"target_checked": today.isoformat()}})
     db_store.save_hv_signal_target_status(updates)
     return len(updates)
+
+
+_STAGE_RANK = {"entry": 3, "armed": 2, "stretched": 1}
+
+
+CONFLICT_REASON = "long and short setups are both active -- conflicting signals, no trade"
+
+
+def _pick_side(ev_long: dict, ev_short: dict, held_side: str | None) -> dict:
+    """The card to show for a stock. A stock you hold keeps the side you hold
+    it on. Otherwise: if BOTH sides are armed or better the signals conflict
+    (selling exhaustion down and up at once), so the card is blocked and no
+    signal is logged. Else the side whose setup is further along (entry >
+    armed > stretched) is shown; with nothing actionable on either side a tie
+    goes to the short on a Trend-down day (dip-buys are blocked there), else
+    the long."""
+    if held_side:
+        return ev_short if held_side == "short" else ev_long
+    rl, rs = _STAGE_RANK.get(ev_long["stage"], 0), _STAGE_RANK.get(ev_short["stage"], 0)
+    if rl >= _STAGE_RANK["armed"] and rs >= _STAGE_RANK["armed"]:
+        return {**ev_long, "stage": "blocked", "conflict": True, "suggestion": None,
+                "reasons": list(ev_long.get("reasons") or []) + [CONFLICT_REASON]}
+    if rs != rl:
+        return ev_short if rs > rl else ev_long
+    return ev_short if (ev_long.get("day_type") or {}).get("state") == "Trend down" else ev_long
 
 
 def _prior_entries(today: date) -> dict[str, list[dict]]:
@@ -292,10 +320,17 @@ def live_snapshot(kite: KiteConnect, cfg: HVConfig, focus: list[str], strip: lis
         mult = cfg.event_size_mult if any(t in EVENT_TAGS for t in tags.get(sym, [])) else 1.0
         ev = evaluate(bars.get(sym, []), ctx, quotes.get(sym), nifty, cfg, now, one_r=one_r,
                       exposure_left=day["exposure_left"], size_mult=mult)
+        # Both sides are evaluated on any day; the card shows the one further along. A stock you
+        # already hold keeps the side you hold it on.
+        held = open_by_symbol.get(sym)
+        ev_short = evaluate_short(bars.get(sym, []), ctx, quotes.get(sym), nifty, cfg, now, one_r=one_r,
+                                  exposure_left=day["exposure_left"], size_mult=mult)
+        ev = _pick_side(ev, ev_short, held["side"] if held else None)
+        ev.setdefault("side", "long")
         ev["size_mult"] = mult * period["size_mult"]
-        if sym in open_by_symbol:
-            ev["position"] = manage_position(_position_view(open_by_symbol[sym]), bars.get(sym, []), ev,
-                                             nifty, cfg, now)
+        if held:
+            manage = manage_short_position if held["side"] == "short" else manage_position
+            ev["position"] = manage(_position_view(held), bars.get(sym, []), ev, nifty, cfg, now)
         elif ev["stage"] in ("armed", "entry"):
             blockers = entry_blockers(sym, day, cfg, nifty_down)
             again = _repeat_blocker(ev, prior_entries.get(sym, []), ctx, cfg)
@@ -384,8 +419,9 @@ def score_day(kite: KiteConnect, cfg: HVConfig, trade_date: date) -> dict:
             except Exception as e:
                 logger.warning("Scoring candles failed for %s: %s", s["symbol"], e)
                 bars[s["symbol"]] = []
-        result = score_signal({"signal_at": to_ist_naive(s["signal_at"]), "entry": s["entry"],
-                               "stop": s["stop"], "target": s["target"]}, bars[s["symbol"]], cfg)
+        scorer = score_signal_short if (s["metrics"] or {}).get("side") == "short" else score_signal
+        result = scorer({"signal_at": to_ist_naive(s["signal_at"]), "entry": s["entry"],
+                         "stop": s["stop"], "target": s["target"]}, bars[s["symbol"]], cfg)
         if result.get("outcome"):
             scores.append({"id": s["id"], **result, "action": None if s["action"] else "lapsed"})
     db_store.save_hv_signal_scores(scores)
@@ -431,7 +467,8 @@ def replay(kite: KiteConnect, cfg: HVConfig, symbol: str) -> dict:
         if ctx is None:
             continue
         replayed.append(d)
-        for sig in replay_day(by_day[d], ctx, nifty_by_day.get(d, []), cfg):
+        for sig in (replay_day(by_day[d], ctx, nifty_by_day.get(d, []), cfg)
+                    + replay_short_day(by_day[d], ctx, nifty_by_day.get(d, []), cfg)):
             rows.append({**sig, "trade_date": d, "signal_at": _aware(sig["signal_at"])})
     if replayed:
         db_store.replace_hv_replay_signals(symbol, replayed[0], replayed[-1], rows)
@@ -441,6 +478,7 @@ def replay(kite: KiteConnect, cfg: HVConfig, symbol: str) -> dict:
         "from": replayed[0].isoformat() if replayed else None,
         "to": replayed[-1].isoformat() if replayed else None,
         "signals": len(rows),
+        "short_signals": sum(1 for r in rows if (r.get("metrics") or {}).get("side") == "short"),
         "targets": sum(1 for r in rows if r.get("outcome") == "target"),
         "stops": sum(1 for r in rows if r.get("outcome") == "stop"),
         "avg_r": round(sum(r["outcome_r"] for r in scored) / len(scored), 2) if scored else None,

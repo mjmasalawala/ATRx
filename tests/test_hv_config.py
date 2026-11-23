@@ -26,7 +26,7 @@ def test_config_from_dict_coerces_and_ignores_unknown_keys():
                             "entry_end": 1430, "not_a_field": 1, "min_atr_pct": None})
     assert cfg.poll_seconds == 15 and isinstance(cfg.poll_seconds, int)
     assert cfg.capital == 250000.0
-    assert cfg.longs_only is False
+    assert not hasattr(cfg, "longs_only")  # removed: the first-month longs-only rule is over
     assert cfg.entry_end == "1430"
     assert cfg.min_atr_pct == HVConfig().min_atr_pct  # None keeps the default
 

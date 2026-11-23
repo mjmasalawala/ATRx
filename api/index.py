@@ -629,7 +629,7 @@ def hv_signals_endpoint():
         rows = db_store.list_hv_signals(from_date, source=source)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
-    return jsonify({"signals": rows, "summary": hv_signal_summary(rows)})
+    return jsonify({"signals": rows, "summary": hv_signal_summary(rows, _hv_config().short_room_r)})
 
 
 def hv_signal_action_endpoint():

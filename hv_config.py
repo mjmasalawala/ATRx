@@ -38,6 +38,10 @@ class HVConfig:
     cooloff_after_losses: int = 2       # this many losses in a row -> a break...
     cooloff_minutes: int = 10
     stop_after_losses: int = 3          # ...this many -> done for the day
+    short_entry_end: str = "14:30"     # no new short after this (shorts are intraday only)
+    short_target_r: float = 1.5         # short target = this many R, net of costs
+    short_room_r: float = 1.5           # room rule: the day's low should be at least this many R below the entry...
+    short_room_enforce: bool = False    # ...but it only blocks a short when this is on (shadow mode: logged, not enforced)
     entry_start: str = "09:20"
     entry_end: str = "14:30"
     flat_by: str = "15:00"
@@ -47,7 +51,6 @@ class HVConfig:
     min_band_pct: float = 5.0           # stocks with a price band this narrow are never traded
     max_spread_pct: float = 0.3
     event_size_mult: float = 0.5        # size on a results / news day
-    longs_only: bool = True
 
     # --- Setup detection (long side) ---
     stretch_sigma: float = 1.5          # price at least this many VWAP bands below VWAP...
@@ -61,6 +64,8 @@ class HVConfig:
     gap_atr: float = 0.7                # gap down bigger than this -> wait for a VWAP reclaim
     entry_valid_bars: int = 2           # an entry suggestion lapses after this many 1-min bars
     reentry_atr: float = 1.0            # a new entry on a stock needs price this many daily ATRs from its earlier entry signals that day
+    short_rsi_min: float = 65.0         # short side: RSI(5) above this on the bounce is an exhaustion sign
+    short_zone_sigma: float = 1.0       # short side: the bounce high must be within this many VWAP bands below VWAP (or above it)
     strip_size: int = 6                 # shortlist stocks scanned besides the focus list
 
     # --- Pre-open shortlist ---
@@ -115,7 +120,8 @@ RISK_FIELDS = (
     "giveback_frac", "max_open_positions", "max_correlated_r", "gross_exposure_x", "liquidity_pct",
     "cost_pct", "min_net_rr", "max_trips_per_stock", "max_trips_per_day", "cooloff_after_losses",
     "cooloff_minutes", "stop_after_losses", "entry_start", "entry_end", "flat_by", "time_stop_minutes",
-    "band_no_entry_pct", "band_exit_pct", "min_band_pct", "max_spread_pct", "event_size_mult", "longs_only",
+    "short_entry_end", "short_target_r", "short_room_r", "short_room_enforce",
+    "band_no_entry_pct", "band_exit_pct", "min_band_pct", "max_spread_pct", "event_size_mult",
 )
 
 

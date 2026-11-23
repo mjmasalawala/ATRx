@@ -31,7 +31,7 @@ def size_trade(entry: float, stop: float, cfg: HVConfig, one_r: float, avg_5m_va
                exposure_left: float | None = None) -> dict:
     """Shares = the smallest of the risk, liquidity and exposure caps. The
     loss per share includes cfg.cost_pct of round-trip costs."""
-    rps = (entry - stop) + entry * cfg.cost_pct / 100
+    rps = abs(entry - stop) + entry * cfg.cost_pct / 100   # abs: a short's stop is above its entry
     caps = {}
     caps["risk"] = math.floor(one_r / rps) if rps > 0 else 0
     if avg_5m_value:

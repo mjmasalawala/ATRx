@@ -42,6 +42,10 @@ def floor_tick(price: float) -> float:
     return round(math.floor(price / TICK + 1e-9) * TICK, 2)
 
 
+def ceil_tick(price: float) -> float:
+    return round(math.ceil(price / TICK - 1e-9) * TICK, 2)
+
+
 def closed_bars(bars: list[dict], now: datetime, minutes: int = 1) -> list[dict]:
     """Drop the candle that is still forming (Kite returns it too)."""
     return [b for b in bars if b["ts"] + timedelta(minutes=minutes) <= now]
@@ -270,14 +274,16 @@ def _confirmations(bars: list[dict], flush_i: int) -> list[tuple[str, int]]:
     return events
 
 
-def _pick_confirmation(events: list[tuple[str, int]], last_i: int, valid_bars: int) -> tuple[str | None, int | None]:
+def _pick_confirmation(events: list[tuple[str, int]], last_i: int, valid_bars: int,
+                       strength: tuple = _STRENGTH) -> tuple[str | None, int | None]:
     """The strongest confirmation that fired within the last `valid_bars`
-    bars; failing that, the most recent one (shown, but too old to act on)."""
+    bars; failing that, the most recent one (shown, but too old to act on).
+    `strength` orders the kinds, strongest first (the short side has its own)."""
     fresh = [e for e in events if last_i - e[1] < valid_bars]
     pool = fresh or sorted(events, key=lambda e: e[1])[-1:]
     if not pool:
         return None, None
-    kind, j = min(pool, key=lambda e: (_STRENGTH.index(e[0]), -e[1]))
+    kind, j = min(pool, key=lambda e: (strength.index(e[0]), -e[1]))
     return kind, j
 
 
@@ -583,10 +589,11 @@ def target_status(sig: dict, bars_1m: list[dict], last_price: float | None, now:
     target = sig.get("target")
     if not target:
         return None
+    short = sig.get("side") == "short"   # a short's target is below: reached on a low at/under it
     for b in sorted(bars_1m, key=lambda x: x["ts"]):
-        if b["ts"] >= sig["signal_at"] and b["high"] >= target:
+        if b["ts"] >= sig["signal_at"] and (b["low"] <= target if short else b["high"] >= target):
             return {"status": "hit", "at": b["ts"]}
-    if last_price is not None and now >= sig["signal_at"] and last_price >= target:
+    if last_price is not None and now >= sig["signal_at"] and (last_price <= target if short else last_price >= target):
         return {"status": "hit", "at": now}
     if now >= session_end:
         return {"status": "failed"}
@@ -634,7 +641,11 @@ def is_rejected(sig: dict) -> bool:
     if (sig.get("metrics") or {}).get("suggestion_ok") is False:
         return True
     entry, target = sig.get("entry"), sig.get("target")
-    return entry is not None and target is not None and target <= entry
+    if entry is None or target is None:
+        return False
+    if (sig.get("metrics") or {}).get("side") == "short":
+        return target >= entry   # a short's target must be below its entry
+    return target <= entry
 
 
 def repeat_reason(prior_entries: list[dict], episode: str | None, price: float | None, atr: float,
@@ -662,7 +673,12 @@ def is_second_leg(sig: dict) -> bool:
     return bool((sig.get("metrics") or {}).get("second_leg"))
 
 
-def signal_summary(signals: list[dict]) -> dict:
+def _short_room(signals: list[dict], room_r: float) -> dict | None:
+    from hv_shorts import room_summary  # local: hv_shorts imports this module
+    return room_summary(signals, room_r)
+
+
+def signal_summary(signals: list[dict], room_r: float = 1.5) -> dict:
     """Hit rate and average R of stored entry signals, grouped by what was
     done with them (taken / skipped / lapsed, or replay), by confirmation
     type and by day type. Only target / stop / time-out count as results.
@@ -702,6 +718,7 @@ def signal_summary(signals: list[dict]) -> dict:
         "by_confirmation": {k: group(v) for k, v in by_conf.items()},
         "by_day_type": {k: group(v) for k, v in by_day.items()},
         "rejected": len(rejected),
+        "short_room": _short_room(signals, room_r),
         "second_leg": len(second),
         "armed": {"count": len(armed), "confirmed": confirmed,
                   "confirm_rate": round(confirmed / decided * 100, 1) if decided else None},
