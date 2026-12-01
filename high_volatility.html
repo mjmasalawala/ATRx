@@ -913,6 +913,7 @@ function entryBlock(sym, ev) {
       <label class="field">Stop<input data-f="stop" type="number" step="0.05" value="${s.stop}"></label>
       <button class="buy small" data-do="in" data-signal="${ev.signal_id || ""}">I'm in</button>
     </div>
+    <div class="hint" data-f="risk" data-side="${short ? "short" : "long"}" aria-live="polite"></div>
     <div class="act-row">
       <label class="field grow">Skip reason (optional)<input data-f="reason" type="text" placeholder="e.g. chart looked weak" style="width:100%;font-family:'Space Grotesk',sans-serif"></label>
       <button class="secondary small" data-do="skip" data-signal="${ev.signal_id || ""}">Skip</button>
@@ -928,7 +929,7 @@ function manualBlock(sym) {
       <label class="field">Stop<input data-f="stop" type="number" step="0.05"></label>
       <button class="buy small" data-do="long">Bought (long)</button>
       <button class="sell small" data-do="short">Sold short</button>
-    </div><div class="act-msg" data-f="msg"></div></details>`;
+    </div><div class="hint" data-f="risk" data-side="" aria-live="polite"></div><div class="act-msg" data-f="msg"></div></details>`;
 }
 function positionBlock(sym, pos, ev) {
   const s = pos.summary, mg = (ev && ev.position) || {}, q = LIVE && LIVE.quotes[sym];
@@ -952,7 +953,36 @@ function positionBlock(sym, pos, ev) {
       ${(mg.prompts || []).some(p => p.kind === "add") ? `<button class="buy small" data-do="add">Add second leg</button>` : ""}
     </div><div class="act-msg" data-f="msg"></div></div>`;
 }
+/* RISK_LINE_START -- live risk of what is typed in a card's form; mirrors the rule-break check in hv-position-open. */
+function oneRupeeR(settings, sizeMult) { return settings.capital * settings.risk_pct / 100 * (sizeMult || 1); }
+function riskCheck(side, price, qty, stop, settings, sizeMult) {
+  const oneR = oneRupeeR(settings, sizeMult), cost = price * settings.cost_pct / 100;
+  const gap = side === "short" ? stop - price : price - stop;
+  const perShare = Math.max(gap, 0) + cost;
+  const risk = Math.round((Math.max(gap, 0) * qty + cost * qty) * 100) / 100;
+  return { oneR, risk, limit: oneR * 1.1, over: risk > oneR * 1.1, wrongSide: gap <= 0,
+           maxQty: perShare > 0 ? Math.floor(oneR / perShare) : 0 };
+}
+/* RISK_LINE_END */
+function updateRiskLine(cardEl) {
+  const line = cardEl.querySelector("[data-f=risk]");
+  if (!line || !SETTINGS) return;
+  const num = k => { const el = cardEl.querySelector(`[data-f=${k}]`); return el && el.value !== "" ? parseFloat(el.value) : null; };
+  const price = num("px"), qty = num("qty"), stop = num("stop");
+  line.className = "hint";
+  if (!price || !qty) { line.textContent = ""; return; }
+  if (!stop) { line.className = "reasons"; line.textContent = "No stop: this would be recorded as a rule break."; return; }
+  const side = line.dataset.side || (stop > price ? "short" : "long");
+  const c = riskCheck(side, price, qty, stop, SETTINGS, (periodState() || {}).size_mult);
+  if (c.wrongSide) { line.className = "reasons"; line.textContent = `The stop is on the wrong side for a ${side}: it must be ${side === "short" ? "above" : "below"} the price.`; return; }
+  const text = `Risk ${money(c.risk)} · 1R ${money(c.oneR)} · flagged above ${money(c.limit)}`;
+  if (!c.over) { line.textContent = text; return; }
+  line.className = "reasons";
+  line.textContent = `${text}. This would be a rule break -- ${c.maxQty > 0 ? `${c.maxQty} shares or fewer keeps it within 1R` : "even 1 share is over 1R"}.`;
+}
 function wireActions(cardEl, sym) {
+  cardEl.querySelectorAll("[data-f=px], [data-f=qty], [data-f=stop]").forEach(el => el.addEventListener("input", () => updateRiskLine(cardEl)));
+  updateRiskLine(cardEl);
   cardEl.querySelectorAll("[data-do]").forEach(btn => btn.addEventListener("click", () => logTrade(cardEl, sym, btn)));
 }
 async function logTrade(card, sym, btn) {
