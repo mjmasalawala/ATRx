@@ -5,7 +5,7 @@
 ## Files
 
 - `rsi_watch.py` — `rsi(closes, period=14)` (Wilder), `weekly_closes(daily)` (resampled from daily candles by ISO week; the current week is included), `daily_context(daily)` (%B 20/2, % vs 200 DMA, ATR(14) multiples below 20 DMA), `evaluate(symbol, daily, intraday, thresholds)`, `run_check(kite, symbols, interval, thresholds, exchange)` (2 history calls per symbol, 3/s, max `MAX_SYMBOLS_PER_CALL = 10`; the page's `BATCH` mirrors it).
-- `rsi_watch.html` — add/remove tickers, interval (5/15/60 min) and thresholds (kept in `localStorage`). `COLUMNS` holds each header's label and tooltip; clicking a header toggles asc/desc (rows without a value stay last), default order is alerts first.
+- `rsi_watch.html` — add/remove tickers, interval (5/15/60 min) and thresholds (kept in `localStorage`). `COLUMNS` holds each header's label and tooltip; clicking a header toggles asc/desc (rows without a value stay last), default order (`defaultOrder`) is alerted first, then above the 200 DMA, then lowest weekly rank.
 - `api/index.py` — routes `rsi-watch`, `rsi-watchlist` (GET / POST add, remove), `rsi-check` (POST).
 - `db_store.py` — `list_rsi_watchlist`, `add_rsi_watchlist`, `remove_rsi_watchlist`.
 - `scripts/014_create_rsi_watchlist_table.sql` — already applied to the `ATRx` Neon project.

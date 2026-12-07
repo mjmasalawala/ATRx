@@ -130,7 +130,8 @@
 
 <footer>
   Alerts appear on this page only, when you run a check. Green rows are oversold on both the weekly and
-  the intraday timeframe; amber rows on one of them. Oversold is not a buy signal by itself: strong
+  the intraday timeframe; amber rows on one of them. By default, alerted stocks come first, then those above
+  their 200-day average, then the lowest weekly RSI rank; click a header to sort differently. Oversold is not a buy signal by itself: strong
   downtrends can stay oversold for weeks. This tool never places an order.
 </footer>
 
@@ -171,7 +172,7 @@ const COLUMNS = [
   { key: "atr_below_20dma", label: "ATRs below 20 DMA",
     tip: "How many daily ATRs price is below its 20-day average. 2 or more is a stretched fall. Negative = price is above the average." },
 ];
-let SORT = null; // {key, dir: 1 asc | -1 desc}; null = alerts first
+let SORT = null; // {key, dir: 1 asc | -1 desc}; null = defaultOrder
 
 function renderHeader() {
   $("headerRow").innerHTML = COLUMNS.map(c => {
@@ -182,12 +183,20 @@ function renderHeader() {
   }).join("") + "<th></th>";
 }
 
+// Alerted first, then above the 200-day average, then lowest weekly RSI rank.
+// A missing average counts as not above it; a missing rank goes last.
+function defaultOrder(a, b) {
+  const x = RESULTS[a], y = RESULTS[b];
+  const up = r => (r?.vs_200dma_pct ?? -1) > 0;
+  return (level(y) > 0) - (level(x) > 0) ||
+    up(y) - up(x) ||
+    (x?.weekly_rank ?? 101) - (y?.weekly_rank ?? 101) ||
+    a.localeCompare(b);
+}
+
 function sortSymbols() {
   if (!SORT) {
-    return [...SYMBOLS].sort((a, b) =>
-      level(RESULTS[b]) - level(RESULTS[a]) ||
-      (RESULTS[a]?.rsi_weekly ?? 101) - (RESULTS[b]?.rsi_weekly ?? 101) ||
-      a.localeCompare(b));
+    return [...SYMBOLS].sort(defaultOrder);
   }
   const { key, dir } = SORT;
   return [...SYMBOLS].sort((a, b) => {
