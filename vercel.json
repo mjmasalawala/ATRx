@@ -48,7 +48,10 @@
     { "source": "/api/hv-watch-start", "destination": "/api/index?r=hv-watch-start" },
     { "source": "/api/hv-signals", "destination": "/api/index?r=hv-signals" },
     { "source": "/api/hv-signal-action", "destination": "/api/index?r=hv-signal-action" },
-    { "source": "/api/hv-replay", "destination": "/api/index?r=hv-replay" }
+    { "source": "/api/hv-replay", "destination": "/api/index?r=hv-replay" },
+    { "source": "/rsi-watch", "destination": "/api/index?r=rsi-watch" },
+    { "source": "/api/rsi-watchlist", "destination": "/api/index?r=rsi-watchlist" },
+    { "source": "/api/rsi-check", "destination": "/api/index?r=rsi-check" }
   ],
   "crons": [
     { "path": "/api/sync-nse-holidays", "schedule": "0 3 1 1 *" }

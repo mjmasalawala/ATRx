@@ -23,6 +23,7 @@ from flask import Flask, Response, jsonify, redirect, request
 import candidate_alert
 import db_store
 import nse_holidays_sync
+import rsi_watch
 import trade_csv_import
 from blob_store import upload_csv
 from breakout_config import config_from_dict
@@ -51,6 +52,8 @@ _PERFORMANCE_LOG_WIDGET_JS_PATH = Path(__file__).resolve().parent.parent / "perf
 _BREAKOUT_HTML_PATH = Path(__file__).resolve().parent.parent / "breakout.html"
 _FIND_ATRX_OPPS_HTML_PATH = Path(__file__).resolve().parent.parent / "find_atrx_opps.html"
 _HIGH_VOLATILITY_HTML_PATH = Path(__file__).resolve().parent.parent / "high_volatility.html"
+
+_RSI_WATCH_HTML_PATH = Path(__file__).resolve().parent.parent / "rsi_watch.html"
 
 CRON_SECRET = os.getenv("CRON_SECRET", "")
 
@@ -863,8 +866,51 @@ def hv_journal_endpoint():
     return jsonify(journal)
 
 
+# ---------------------------------------------------------------------------
+# RSI Watchlist page (on-demand oversold check -- places no orders)
+# ---------------------------------------------------------------------------
+
+def rsi_watch_page():
+    return _serve_file(_RSI_WATCH_HTML_PATH, "rsi_watch.html not found")
+
+
+def rsi_watchlist_endpoint():
+    """GET: the saved tickers. POST: {add: [...]} and/or {remove: "SYM"}."""
+    try:
+        if request.method == "POST":
+            body = request.get_json(silent=True) or {}
+            if body.get("add"):
+                db_store.add_rsi_watchlist(_parse_symbols(body["add"]))
+            if body.get("remove"):
+                db_store.remove_rsi_watchlist(str(body["remove"]).strip().upper())
+        return jsonify({"symbols": db_store.list_rsi_watchlist()})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+def rsi_check_endpoint():
+    body = request.get_json(silent=True) or {}
+    symbols = _parse_symbols(body.get("symbols"))
+    if not symbols:
+        return jsonify({"error": "symbols is required"}), 400
+    kite, err = _kite_or_error()
+    if err:
+        return err
+    try:
+        rows = rsi_watch.run_check(kite, symbols, body.get("interval") or rsi_watch.DEFAULT_INTERVAL,
+                                   body.get("thresholds"), CONFIG.exchange)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"{type(e).__name__}: {e}"}), 500
+    return jsonify({"rows": rows})
+
+
 _ROUTES = {
     "": home,
+    "rsi-watch": rsi_watch_page,
+    "rsi-watchlist": rsi_watchlist_endpoint,
+    "rsi-check": rsi_check_endpoint,
     "cost-basis": cost_basis_page,
     "atrx-stock": atrx_stock_page,
     "performance-log": performance_log_page,

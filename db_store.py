@@ -37,6 +37,8 @@ INSTRUMENTS_TABLE = "instruments"
 
 PERFORMANCE_LOG_TABLE = "performance_log"
 
+RSI_WATCHLIST_TABLE = "rsi_watchlist"
+
 HV_ATR_SNAPSHOT_TABLE = "hv_atr_snapshot"
 HV_SETTINGS_TABLE = "hv_settings"
 HV_DAY_TABLE = "hv_day"
@@ -109,6 +111,28 @@ def save_universe(tier: str, symbols: list[str], note: str = "") -> None:
             """,
             [tier, note, Json(symbols)],
         )
+        conn.commit()
+
+
+def list_rsi_watchlist() -> list[str]:
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(f"SELECT symbol FROM {RSI_WATCHLIST_TABLE} ORDER BY symbol")
+        return [r[0] for r in cur.fetchall()]
+
+
+def add_rsi_watchlist(symbols: list[str]) -> None:
+    with get_conn() as conn, conn.cursor() as cur:
+        for symbol in symbols:
+            cur.execute(
+                f"INSERT INTO {RSI_WATCHLIST_TABLE} (symbol) VALUES (%s) ON CONFLICT (symbol) DO NOTHING",
+                [symbol],
+            )
+        conn.commit()
+
+
+def remove_rsi_watchlist(symbol: str) -> None:
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(f"DELETE FROM {RSI_WATCHLIST_TABLE} WHERE symbol = %s", [symbol])
         conn.commit()
 
 

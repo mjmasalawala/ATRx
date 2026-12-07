@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RSI Watchlist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #10131A; --surface: #171B24; --surface-alt: #1D2230; --border: #262B38;
+    --text: #F7F8FA; --text-dim: #B7BECE; --accent: #E0A857; --positive: #4CAF7D; --negative: #E1615B;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Space Grotesk', sans-serif;
+    -webkit-font-smoothing: antialiased; display: flex; min-height: 100vh; }
+  .num { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
+  .sidebar { flex: none; width: 200px; background: var(--surface); border-right: 1px solid var(--border);
+    padding: 24px 0; display: flex; flex-direction: column; gap: 2px; }
+  .sidebar-title { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-dim); padding: 0 20px 18px; }
+  .nav-link { display: block; padding: 10px 20px; font-size: 13px; font-weight: 500; color: var(--text-dim);
+    text-decoration: none; border-left: 3px solid transparent; }
+  .nav-link:hover { background: var(--surface-alt); color: var(--text); }
+  .nav-link.active { color: var(--accent); border-left-color: var(--accent); background: var(--surface-alt); }
+  .nav-link.sub-link { padding-left: 34px; font-size: 12px; }
+  .main-content { flex: 1; min-width: 0; }
+  header { padding: 28px 32px 20px; border-bottom: 1px solid var(--border); display: flex;
+    justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; }
+  header h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+  header .meta, header .sub { color: var(--text-dim); font-size: 13px; }
+  header .sub { font-size: 12px; margin: 4px 0 0; max-width: 620px; }
+  .actions, .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  button { background: var(--accent); color: #10131A; border: none; border-radius: 4px; padding: 9px 16px;
+    font-family: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.secondary { background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+  input, select { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text);
+    font-family: 'IBM Plex Mono', monospace; font-size: 13px; padding: 7px 9px; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  #tickerInput { width: 320px; max-width: 100%; }
+  label { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 6px; }
+  label input { width: 64px; }
+  #loginStatus { font-size: 13px; color: var(--text-dim); }
+  #loginStatus.ok { color: var(--positive); }
+  #banner { margin: 16px 32px 0; padding: 10px 14px; border-radius: 4px; font-size: 13px; display: none; }
+  #banner.error { display: block; background: rgba(225,97,91,0.12); color: var(--negative); border: 1px solid var(--negative); }
+  #banner.info { display: block; background: rgba(224,168,87,0.12); color: var(--accent); border: 1px solid var(--accent); }
+  .panel { margin: 20px 32px 0; padding: 16px 20px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; display: flex; flex-direction: column; gap: 14px; }
+  .table-wrap { overflow-x: auto; padding: 20px 32px; }
+  table { width: 100%; border-collapse: collapse; min-width: 900px; }
+  th { text-align: right; font-size: 11px; font-weight: 500; color: var(--text-dim); padding: 8px 12px;
+    border-bottom: 1px solid var(--border); white-space: nowrap; cursor: help; }
+  th:first-child, td:first-child { text-align: left; }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px; text-align: right; white-space: nowrap; }
+  tr.alert { background: rgba(224,168,87,0.08); }
+  tr.alert.strong { background: rgba(76,175,125,0.14); }
+  td.hit { color: var(--positive); font-weight: 600; }
+  td.symbol { font-weight: 600; }
+  .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; margin-left: 8px;
+    border: 1px solid var(--accent); color: var(--accent); }
+  .pill.strong { border-color: var(--positive); color: var(--positive); }
+  .pill.problem { border-color: var(--negative); color: var(--negative); }
+  .remove { background: none; color: var(--text-dim); padding: 2px 6px; }
+  footer { padding: 8px 32px 32px; color: var(--text-dim); font-size: 12px; line-height: 1.6; max-width: 760px; }
+</style>
+</head>
+<body>
+
+<nav class="sidebar">
+  <div class="sidebar-title">ATRx</div>
+  <a href="/" class="nav-link">ATRx Screener</a>
+  <a href="/atrx-stock" class="nav-link sub-link">ATRx Stock</a>
+  <a href="/find-atrx-opps" class="nav-link sub-link">Find ATRx Opps</a>
+  <a href="/breakout" class="nav-link">Breakout Screener</a>
+  <a href="/cost-basis" class="nav-link">Cost Basis</a>
+  <a href="/performance-log" class="nav-link">Performance Log</a>
+  <a href="/high-volatility" class="nav-link">High Volatility</a>
+  <a href="/rsi-watch" class="nav-link active">RSI Watchlist</a>
+</nav>
+
+<div class="main-content">
+
+<header>
+  <div>
+    <h1>RSI Watchlist</h1>
+    <div class="meta" id="meta">Not checked yet.</div>
+    <p class="sub">Your own tickers, checked when you press the button. A stock is alerted when its weekly or intraday RSI(14) is at or below the level set here.</p>
+  </div>
+  <div class="actions">
+    <span id="loginStatus">checking login…</span>
+    <button id="loginBtn" class="secondary">Log in with Zerodha</button>
+  </div>
+</header>
+
+<div id="banner"></div>
+
+<div class="panel">
+  <form class="row" id="addForm">
+    <input id="tickerInput" placeholder="Add NSE tickers, e.g. INFY, TCS" autocomplete="off">
+    <button type="submit" class="secondary">Add</button>
+  </form>
+  <div class="row">
+    <label>Intraday candle
+      <select id="interval">
+        <option value="5minute">5 min</option>
+        <option value="15minute" selected>15 min</option>
+        <option value="60minute">60 min</option>
+      </select>
+    </label>
+    <label>Weekly RSI ≤ <input id="th_weekly" type="number" min="1" max="99" value="35"></label>
+    <label>Intraday RSI ≤ <input id="th_intraday" type="number" min="1" max="99" value="30"></label>
+    <label>Daily RSI ≤ <input id="th_daily" type="number" min="1" max="99" value="30"></label>
+    <button id="checkBtn">Check now</button>
+  </div>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr>
+      <th>Symbol</th>
+      <th>Price</th>
+      <th title="RSI(14) on weekly closes; the current week uses the latest price.">Weekly RSI</th>
+      <th title="RSI(14) on the chosen intraday candle, including the candle still forming.">Intraday RSI</th>
+      <th title="RSI(14) on daily closes. Context only, does not raise an alert by itself.">Daily RSI</th>
+      <th title="Bollinger %B (20 days, 2 SD). Below 0 means price is under the lower band.">%B</th>
+      <th title="Price against its 200-day average. Oversold above it is a pullback in an uptrend; below it, the fall may continue.">vs 200 DMA</th>
+      <th title="How many daily ATRs price is below its 20-day average. 2 or more is a stretched fall.">ATRs below 20 DMA</th>
+      <th></th>
+    </tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+
+<footer>
+  Alerts appear on this page only, when you run a check. Green rows are oversold on both the weekly and
+  the intraday timeframe; amber rows on one of them. Oversold is not a buy signal by itself: strong
+  downtrends can stay oversold for weeks. This tool never places an order.
+</footer>
+
+</div>
+
+<script>
+const BATCH = 10; // matches rsi_watch.MAX_SYMBOLS_PER_CALL
+const SETTINGS_KEY = "atrx_rsi_watch_settings";
+const CACHE_KEY = "atrx_rsi_watch_cache_v1";
+const SETTING_IDS = ["interval", "th_weekly", "th_intraday", "th_daily"];
+
+let SYMBOLS = [];
+let RESULTS = {};   // symbol -> row from the last check
+let CHECKED = null; // {at, interval} of the last check
+let busy = false;
+
+const $ = id => document.getElementById(id);
+
+function banner(kind, message) {
+  $("banner").className = kind;
+  $("banner").textContent = message;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+async function api(url, body) {
+  const res = await fetch(url, body === undefined ? undefined : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `request failed (${res.status})`);
+  return data;
+}
+
+// 2 = weekly and intraday both oversold, 1 = one of them, 0 = no alert
+function level(row) {
+  const flags = (row && row.flags) || [];
+  return flags.filter(f => f === "weekly" || f === "intraday").length;
+}
+
+function cell(row, key, suffix = "", hit = false) {
+  const v = row ? row[key] : null;
+  return `<td class="num ${hit ? "hit" : ""}">${v === null || v === undefined ? "–" : v + suffix}</td>`;
+}
+
+function render() {
+  const sorted = [...SYMBOLS].sort((a, b) =>
+    level(RESULTS[b]) - level(RESULTS[a]) ||
+    (RESULTS[a]?.rsi_weekly ?? 101) - (RESULTS[b]?.rsi_weekly ?? 101) ||
+    a.localeCompare(b));
+
+  $("tbody").innerHTML = sorted.map(symbol => {
+    const r = RESULTS[symbol];
+    const lvl = level(r);
+    const flags = (r && r.flags) || [];
+    let pill = "";
+    if (lvl === 2) pill = `<span class="pill strong">Oversold: both</span>`;
+    else if (lvl === 1) pill = `<span class="pill">Oversold: ${flags.includes("weekly") ? "weekly" : "intraday"}</span>`;
+    if (r && r.status !== "ok") {
+      const why = { not_found: "not found on NSE", fetch_failed: "fetch failed", no_data: "no data" }[r.status] || r.status;
+      pill = `<span class="pill problem" title="${escapeHtml(r.error || "")}">${why}</span>`;
+    }
+    return `<tr class="${lvl ? "alert" : ""} ${lvl === 2 ? "strong" : ""}">
+      <td class="symbol">${escapeHtml(symbol)}${pill}</td>
+      ${cell(r, "price")}
+      ${cell(r, "rsi_weekly", "", flags.includes("weekly"))}
+      ${cell(r, "rsi_intraday", "", flags.includes("intraday"))}
+      ${cell(r, "rsi_daily", "", flags.includes("daily"))}
+      ${cell(r, "percent_b")}
+      ${cell(r, "vs_200dma_pct", "%")}
+      ${cell(r, "atr_below_20dma")}
+      <td><button class="remove" title="Remove from watchlist" data-symbol="${escapeHtml(symbol)}">✕</button></td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="9">No tickers yet. Add some above.</td></tr>`;
+
+  if (CHECKED) {
+    const alerts = SYMBOLS.filter(s => level(RESULTS[s])).length;
+    $("meta").textContent = `Checked ${new Date(CHECKED.at).toLocaleString()} (${CHECKED.interval.replace("minute", " min")}) · ${alerts} of ${SYMBOLS.length} oversold.`;
+  }
+}
+
+async function updateList(body) {
+  try {
+    const data = await api("/api/rsi-watchlist", body);
+    SYMBOLS = data.symbols;
+    render();
+    return true;
+  } catch (e) {
+    banner("error", "Watchlist: " + e.message);
+    return false;
+  }
+}
+
+async function check() {
+  if (busy) return;
+  if (!SYMBOLS.length) return banner("info", "Add some tickers first.");
+  busy = true;
+  $("checkBtn").disabled = true;
+  banner("", "");
+  const interval = $("interval").value;
+  const thresholds = { weekly: $("th_weekly").value, intraday: $("th_intraday").value, daily: $("th_daily").value };
+  const symbols = [...SYMBOLS];
+  RESULTS = {};
+  CHECKED = null;
+  render();
+  try {
+    for (let i = 0; i < symbols.length; i += BATCH) {
+      $("meta").textContent = `Checking ${i} of ${symbols.length}…`;
+      const data = await api("/api/rsi-check", { symbols: symbols.slice(i, i + BATCH), interval, thresholds });
+      data.rows.forEach(r => { RESULTS[r.symbol] = r; });
+      render();
+    }
+    CHECKED = { at: Date.now(), interval };
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ results: RESULTS, checked: CHECKED })); } catch (e) {}
+    render();
+  } catch (e) {
+    banner("error", "Check failed: " + e.message);
+    $("meta").textContent = "Check incomplete.";
+  }
+  busy = false;
+  $("checkBtn").disabled = false;
+}
+
+$("addForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const add = $("tickerInput").value.split(/[\s,]+/).filter(Boolean);
+  if (add.length && await updateList({ add })) $("tickerInput").value = "";
+});
+$("tbody").addEventListener("click", e => {
+  const btn = e.target.closest(".remove");
+  if (btn) updateList({ remove: btn.dataset.symbol });
+});
+$("checkBtn").addEventListener("click", check);
+$("loginBtn").addEventListener("click", () => { window.location.href = "/api/login"; });
+
+SETTING_IDS.forEach(id => $(id).addEventListener("change", () => {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(Object.fromEntries(SETTING_IDS.map(k => [k, $(k).value]))));
+  } catch (e) {}
+}));
+
+try {
+  const settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}");
+  SETTING_IDS.forEach(id => { if (settings[id]) $(id).value = settings[id]; });
+  const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+  if (cached) { RESULTS = cached.results; CHECKED = cached.checked; }
+} catch (e) {}
+
+api("/api/status").then(d => {
+  $("loginStatus").textContent = d.logged_in ? "logged in" : "not logged in";
+  $("loginStatus").className = d.logged_in ? "ok" : "";
+  if (d.logged_in) $("loginBtn").textContent = "Re-login";
+}).catch(() => { $("loginStatus").textContent = "status unavailable"; });
+
+updateList();
+</script>
+</body>
+</html>
