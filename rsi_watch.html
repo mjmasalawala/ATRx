@@ -51,7 +51,12 @@
   .table-wrap { overflow-x: auto; padding: 20px 32px; }
   table { width: 100%; border-collapse: collapse; min-width: 900px; }
   th { text-align: right; font-size: 11px; font-weight: 500; color: var(--text-dim); padding: 8px 12px;
-    border-bottom: 1px solid var(--border); white-space: nowrap; cursor: help; }
+    border-bottom: 1px solid var(--border); white-space: nowrap; user-select: none; }
+  th[data-key] { cursor: pointer; }
+  th[data-key]:hover, th[data-key]:focus-visible, th.sorted { color: var(--text); }
+  #tipBox { position: fixed; display: none; width: 260px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.4); z-index: 20; pointer-events: none; }
   th:first-child, td:first-child { text-align: left; }
   td { padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px; text-align: right; white-space: nowrap; }
   tr.alert { background: rgba(224,168,87,0.08); }
@@ -118,17 +123,7 @@
 
 <div class="table-wrap">
   <table>
-    <thead><tr>
-      <th>Symbol</th>
-      <th>Price</th>
-      <th title="RSI(14) on weekly closes; the current week uses the latest price.">Weekly RSI</th>
-      <th title="RSI(14) on the chosen intraday candle, including the candle still forming.">Intraday RSI</th>
-      <th title="RSI(14) on daily closes. Context only, does not raise an alert by itself.">Daily RSI</th>
-      <th title="Bollinger %B (20 days, 2 SD). Below 0 means price is under the lower band.">%B</th>
-      <th title="Price against its 200-day average. Oversold above it is a pullback in an uptrend; below it, the fall may continue.">vs 200 DMA</th>
-      <th title="How many daily ATRs price is below its 20-day average. 2 or more is a stretched fall.">ATRs below 20 DMA</th>
-      <th></th>
-    </tr></thead>
+    <thead><tr id="headerRow"></tr></thead>
     <tbody id="tbody"></tbody>
   </table>
 </div>
@@ -140,6 +135,8 @@
 </footer>
 
 </div>
+
+<div id="tipBox" role="tooltip"></div>
 
 <script>
 const BATCH = 10; // matches rsi_watch.MAX_SYMBOLS_PER_CALL
@@ -153,6 +150,68 @@ let CHECKED = null; // {at, interval} of the last check
 let busy = false;
 
 const $ = id => document.getElementById(id);
+
+const COLUMNS = [
+  { key: "symbol", label: "Symbol",
+    tip: "NSE ticker. The tag beside it says which timeframe is oversold." },
+  { key: "price", label: "Price",
+    tip: "Close of the latest intraday candle at the time of the check." },
+  { key: "rsi_weekly", label: "Weekly RSI",
+    tip: "RSI(14) on weekly closes, including this week so far. Lower = more oversold. At or under your weekly level raises an alert; above 70 is overbought." },
+  { key: "rsi_intraday", label: "Intraday RSI",
+    tip: "RSI(14) on the chosen intraday candle, including the one still forming. Shows short-term selling; at or under your intraday level raises an alert." },
+  { key: "rsi_daily", label: "Daily RSI",
+    tip: "RSI(14) on daily closes. Under 30 is usually read as oversold. Context only: it does not raise an alert." },
+  { key: "percent_b", label: "%B",
+    tip: "Where price sits in its Bollinger Bands (20 days, 2 SD). 0 = lower band, 0.5 = middle, 1 = upper band. Below 0 = under the lower band, an unusually deep fall." },
+  { key: "vs_200dma_pct", label: "vs 200 DMA",
+    tip: "Price against its 200-day average. Positive = oversold is likely a dip in an uptrend. Negative = long-term downtrend, so the fall may continue." },
+  { key: "atr_below_20dma", label: "ATRs below 20 DMA",
+    tip: "How many daily ATRs price is below its 20-day average. 2 or more is a stretched fall. Negative = price is above the average." },
+];
+let SORT = null; // {key, dir: 1 asc | -1 desc}; null = alerts first
+
+function renderHeader() {
+  $("headerRow").innerHTML = COLUMNS.map(c => {
+    const on = SORT && SORT.key === c.key;
+    const arrow = on ? (SORT.dir === 1 ? " ▲" : " ▼") : "";
+    const aria = on ? (SORT.dir === 1 ? "ascending" : "descending") : "none";
+    return `<th data-key="${c.key}" tabindex="0" aria-sort="${aria}" class="${on ? "sorted" : ""}">${c.label}${arrow}</th>`;
+  }).join("") + "<th></th>";
+}
+
+function sortSymbols() {
+  if (!SORT) {
+    return [...SYMBOLS].sort((a, b) =>
+      level(RESULTS[b]) - level(RESULTS[a]) ||
+      (RESULTS[a]?.rsi_weekly ?? 101) - (RESULTS[b]?.rsi_weekly ?? 101) ||
+      a.localeCompare(b));
+  }
+  const { key, dir } = SORT;
+  return [...SYMBOLS].sort((a, b) => {
+    if (key === "symbol") return dir * a.localeCompare(b);
+    const x = RESULTS[a]?.[key] ?? null, y = RESULTS[b]?.[key] ?? null;
+    // rows with no value stay at the bottom in both directions
+    if (x === null || y === null) return (x === null) - (y === null) || a.localeCompare(b);
+    return dir * (x - y) || a.localeCompare(b);
+  });
+}
+
+function sortBy(key) {
+  SORT = { key, dir: SORT && SORT.key === key ? -SORT.dir : 1 };
+  hideTip();
+  render();
+}
+
+function showTip(th) {
+  const col = COLUMNS.find(c => c.key === th.dataset.key);
+  const box = $("tipBox"), at = th.getBoundingClientRect();
+  box.textContent = col.tip;
+  box.style.display = "block";
+  box.style.left = Math.max(8, Math.min(at.left, window.innerWidth - box.offsetWidth - 8)) + "px";
+  box.style.top = at.bottom + 6 + "px";
+}
+function hideTip() { $("tipBox").style.display = "none"; }
 
 function banner(kind, message) {
   $("banner").className = kind;
@@ -184,10 +243,8 @@ function cell(row, key, suffix = "", hit = false) {
 }
 
 function render() {
-  const sorted = [...SYMBOLS].sort((a, b) =>
-    level(RESULTS[b]) - level(RESULTS[a]) ||
-    (RESULTS[a]?.rsi_weekly ?? 101) - (RESULTS[b]?.rsi_weekly ?? 101) ||
-    a.localeCompare(b));
+  renderHeader();
+  const sorted = sortSymbols();
 
   $("tbody").innerHTML = sorted.map(symbol => {
     const r = RESULTS[symbol];
@@ -271,6 +328,24 @@ $("tbody").addEventListener("click", e => {
   if (btn) updateList({ remove: btn.dataset.symbol });
 });
 $("checkBtn").addEventListener("click", check);
+
+const headerRow = $("headerRow");
+headerRow.addEventListener("click", e => {
+  const th = e.target.closest("th[data-key]");
+  if (th) sortBy(th.dataset.key);
+});
+headerRow.addEventListener("keydown", e => {
+  const key = e.target.dataset.key;
+  if (!key || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  sortBy(key);
+  headerRow.querySelector(`[data-key="${key}"]`).focus();
+});
+["mouseover", "focusin"].forEach(type => headerRow.addEventListener(type, e => {
+  const th = e.target.closest("th[data-key]");
+  if (th) showTip(th);
+}));
+["mouseout", "focusout"].forEach(type => headerRow.addEventListener(type, hideTip));
 $("loginBtn").addEventListener("click", () => { window.location.href = "/api/login"; });
 
 SETTING_IDS.forEach(id => $(id).addEventListener("change", () => {
