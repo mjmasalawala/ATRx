@@ -158,6 +158,8 @@ const COLUMNS = [
     tip: "Close of the latest intraday candle at the time of the check." },
   { key: "rsi_weekly", label: "Weekly RSI",
     tip: "RSI(14) on weekly closes, including this week so far. Lower = more oversold. At or under your weekly level raises an alert; above 70 is overbought." },
+  { key: "weekly_rank", label: "Weekly RSI rank",
+    tip: "Today's weekly RSI against this stock's own last 2 years or so. 5% = only 5% of weeks were this low or lower, so unusually weak for this stock. 50% = normal. Needs about 15 months of history. Context only: no alert." },
   { key: "rsi_intraday", label: "Intraday RSI",
     tip: "RSI(14) on the chosen intraday candle, including the one still forming. Shows short-term selling; at or under your intraday level raises an alert." },
   { key: "rsi_daily", label: "Daily RSI",
@@ -261,6 +263,7 @@ function render() {
       <td class="symbol">${escapeHtml(symbol)}${pill}</td>
       ${cell(r, "price")}
       ${cell(r, "rsi_weekly", "", flags.includes("weekly"))}
+      ${cell(r, "weekly_rank", "%")}
       ${cell(r, "rsi_intraday", "", flags.includes("intraday"))}
       ${cell(r, "rsi_daily", "", flags.includes("daily"))}
       ${cell(r, "percent_b")}
@@ -268,7 +271,7 @@ function render() {
       ${cell(r, "atr_below_20dma")}
       <td><button class="remove" title="Remove from watchlist" data-symbol="${escapeHtml(symbol)}">✕</button></td>
     </tr>`;
-  }).join("") || `<tr><td colspan="9">No tickers yet. Add some above.</td></tr>`;
+  }).join("") || `<tr><td colspan="10">No tickers yet. Add some above.</td></tr>`;
 
   if (CHECKED) {
     const alerts = SYMBOLS.filter(s => level(RESULTS[s])).length;

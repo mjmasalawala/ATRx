@@ -38,6 +38,13 @@ def test_short_history_is_not_flagged():
     assert row["rsi_weekly"] is None
 
 
+def test_rank_in_history():
+    assert rsi_watch.rank_in_history([50.0] * 52) is None  # 51 earlier weeks
+    assert rsi_watch.rank_in_history(list(range(100, 0, -1))) == 0
+    assert rsi_watch.rank_in_history(list(range(100))) == 100
+    assert rsi_watch.rank_in_history([20.0] * 5 + [60.0] * 95 + [30.0]) == 5
+
+
 def test_clean_thresholds_ignores_junk():
     out = rsi_watch.clean_thresholds({"weekly": "40", "daily": "abc", "intraday": 500})
     assert out == {"weekly": 40.0, "daily": 30.0, "intraday": 30.0}
